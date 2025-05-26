@@ -1,0 +1,11 @@
+services:
+  builder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: builder-service
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./output:/var/www/village
+    restart: unless-stopped
