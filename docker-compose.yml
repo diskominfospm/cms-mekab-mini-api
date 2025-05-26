@@ -9,3 +9,8 @@ services:
     volumes:
       - ./output:/var/www/village
     restart: unless-stopped
+    networks:
+      - caddy
+networks:
+  caddy:
+    external: true
