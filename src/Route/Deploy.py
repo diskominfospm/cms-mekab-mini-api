@@ -59,7 +59,7 @@ async def deploy_github(request: Request) -> Response:
             )
         makeEnv(village_id,template,domain,name,chatbot_id)
         #panggil docker build image
-        Docker.build_image(destination+"/Dockerfile",name)
+        Docker.build(destination+"/Dockerfile",name)
        
         # Jika berhasil, kembalikan response sukses
         result= {
