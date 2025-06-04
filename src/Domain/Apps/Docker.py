@@ -7,7 +7,6 @@ import os
 def build(dockerfile_path: str, nama: str):
     build_context = os.path.dirname(os.path.abspath(dockerfile_path))
     image_tag = f"kominfomuaraenim/fe:desa-{nama}"
-
     try:
         print(f"🚧 Building image '{image_tag}' from {dockerfile_path} ...")
         subprocess.run(

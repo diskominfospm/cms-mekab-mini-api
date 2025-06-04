@@ -9,7 +9,7 @@ def makeEnv(village_id,template,domain,name,chatbot_id):
         env_path = os.path.join(output_dir, filename)
         if(template =="react"):
            env= f"""
-                VITE_API_URL=desa-api.miuraenimkab.go.id
+                VITE_API_URL=https://desa-api.muaraenimkab.go.id
                 VITE_DOMAIN_URL={domain}
                 VITE_VILLAGE_ID={village_id}
                 VITE_VILLAGE_NAME={name}
