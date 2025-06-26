@@ -1,11 +1,12 @@
 def UpdateBE(village_id):
     import os
     import requests
-
+    from dotenv import load_dotenv
+    load_dotenv()
     token = os.getenv("DEPLOY_SECRET_TOKEN")
     url = os.getenv("DEPLOY_API_URL")
     headers = {
-        "X-DEPLOY-TOKEN": token
+        "X-Deploy-Token": token
     }
     full_url = f"{url}/v1/webhook/{village_id}"
     response = requests.get(full_url, headers=headers)
