@@ -67,8 +67,11 @@ async def deploy_github(request: Request) -> Response:
             "destination": destination
         }
 
-     
-        
+
+        # hit API untuk mengupdate status deployment     
+        from src.Domain.Apps.UpdateBE  import UpdateBE
+        UpdateBE(village_id)
+
         return DefaultResponse.response_success(
             data=result,
             message="Deployment berhasil",
