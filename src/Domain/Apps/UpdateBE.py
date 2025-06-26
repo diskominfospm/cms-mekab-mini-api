@@ -4,7 +4,7 @@ def UpdateBE(village_id):
     from dotenv import load_dotenv
     load_dotenv()
     token = os.getenv("DEPLOY_SECRET_TOKEN")
-    url = os.getenv("DEPLOY_API_URL")
+    url = os.getenv("DEPLOY_URL_API")
     print(f"🔄 Triggering deployment update for village {village_id}..."
               f" Using token: {token} and URL: {url}")
     headers = {
