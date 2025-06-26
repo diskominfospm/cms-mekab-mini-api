@@ -3,9 +3,9 @@ from src.Domain.Apps import Docker
 
 import os
 from dotenv import load_dotenv
-from src.Domain.Apps.envMaker import makeEnv
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Request, Response, BackgroundTasks
+
 from src.Infra.Response.DefaultResponse import DefaultResponse
 load_dotenv()
 router = APIRouter(
@@ -14,69 +14,28 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 @router.post("")
-async def deploy_github(request: Request) -> Response:
-    """
-    Endpoint untuk melakukan deployment dari GitHub.
-    """
+async def deploy_github(request: Request, background_tasks: BackgroundTasks) -> Response:
     try:
         data = await request.json()
-        repo_url = data.get("repo_url")
-        name= data.get("name")
-        if not name:
-            return DefaultResponse.response_error(
-                message="name tidak boleh kosong",
-                code=400,
-                status_code=400
-            )
-        
-        if not repo_url:
-            return DefaultResponse.response_error(
-                message="repo_url tidak boleh kosong",
-                code=400,
-                status_code=400
-            )
-        destination = "./deployments/"+name
-        token =os.getenv("GITHUB_TOKEN", "")
-        if not token:
-            return DefaultResponse.response_error(
-                message="GITHUB_TOKEN tidak ditemukan",
-                code=500,
-                status_code=500
-            )
-        # Panggil fungsi untuk melakukan deployment
-        github.clone_repo(repo_url, destination, token)
-        #env maker
-        village_id = data.get("village_id")
-        template = data.get("template")
-        domain = data.get("domain")
-        chatbot_id = data.get("chatbot_id")
-       
-        if not village_id or not template or not domain or not chatbot_id:
-            return DefaultResponse.response_error(
-                message="village_id, template, domain, dan chatbot_id tidak boleh kosong",
-                code=400,
-                status_code=400
-            )
-        makeEnv(village_id,template,domain,name,chatbot_id)
-        #panggil docker build image
-        Docker.build(destination+"/Dockerfile",name)
-       
-        # Jika berhasil, kembalikan response sukses
-        result= {
-            "repo_url": repo_url,
-            "destination": destination
-        }
 
+        # validasi data seperti biasa ...
+        required = ["repo_url", "name", "village_id", "template", "domain", "chatbot_id"]
+        for key in required:
+            if not data.get(key):
+                return DefaultResponse.response_error(
+                    message=f"{key} tidak boleh kosong",
+                    code=400,
+                    status_code=400
+                )
 
-        # hit API untuk mengupdate status deployment     
-        from src.Domain.Apps.UpdateBE  import UpdateBE
-        UpdateBE(village_id)
+        # Langsung return response, tapi proses jalan di background
+        background_tasks.add_task(run_deploy, data)
 
         return DefaultResponse.response_success(
-            data=result,
-            message="Deployment berhasil",
-            code=200,
-            status_code=200
+            data={"status": "running"},
+            message="Deployment dimulai",
+            code=202,
+            status_code=202
         )
     except Exception as e:
         return DefaultResponse.response_error(
@@ -84,6 +43,40 @@ async def deploy_github(request: Request) -> Response:
             code=500,
             status_code=500
         )
+def run_deploy(data):
+    import os
+    from src.Domain.Apps import github, Docker
+    from src.Domain.Apps.envMaker import makeEnv
+    from src.Domain.Apps.UpdateBE import UpdateBE
+
+    name = data["name"]
+    destination = f"./deployments/{name}"
+    token = os.getenv("GITHUB_TOKEN", "")
+
+    try:
+        Docker.prune()  # Prune Docker before starting deployment
+        print(f"\n✅ Starting deployment for: {name}")
+        print("📦 Cloning repository...")
+        github.clone_repo(data["repo_url"], destination, token)
+        print("✅ Repository cloned.")
+        print("🛠 Creating .env file...")
+        makeEnv(data["village_id"], data["template"], data["domain"], name, data["chatbot_id"])
+        print("✅ .env file created.")
+        print("🐳 Building Docker image...")
+        Docker.build(destination + "/Dockerfile", name)
+        print(f"✅ Image 'kominfomuaraenim/fe:{name}' built successfully.")
+        print("📦 Pushing image to Docker Hub...")
+        print("✅ Image pushed successfully.")
+
+        print(f"🚀 Triggering deployment update for village {data['village_id']}...")
+        UpdateBE(data["village_id"])
+        print(f"✅ Deployment update triggered for village {data['village_id']}.")
+
+        print("🎉 Deployment complete.\n")
+
+    except Exception as e:
+        print(f"❌ Deployment failed: {e}")
+        
 @router.post("/pull")
 async def pull_github(request: Request) -> Response:
     """
