@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from fastapi import APIRouter, Request, Response, BackgroundTasks
 
 from src.Infra.Response.DefaultResponse import DefaultResponse
+from src.Infra.Monitoring.metrics import track_deploy_worker
 load_dotenv()
 router = APIRouter(
     prefix="/api/v1/deploy",
@@ -54,25 +55,26 @@ def run_deploy(data):
     token = os.getenv("GITHUB_TOKEN", "")
 
     try:
-        Docker.prune()  # Prune Docker before starting deployment
-        print(f"\n✅ Starting deployment for: {name}")
-        print("📦 Cloning repository...")
-        github.clone_repo(data["repo_url"], destination, token)
-        print("✅ Repository cloned.")
-        print("🛠 Creating .env file...")
-        makeEnv(data["village_id"], data["template"], data["domain"], name, data["chatbot_id"])
-        print("✅ .env file created.")
-        print("🐳 Building Docker image...")
-        Docker.build(destination + "/Dockerfile", name)
-        print(f"✅ Image 'kominfomuaraenim/fe:{name}' built successfully.")
-        print("📦 Pushing image to Docker Hub...")
-        print("✅ Image pushed successfully.")
+        with track_deploy_worker():
+            Docker.prune()  # Prune Docker before starting deployment
+            print(f"\n✅ Starting deployment for: {name}")
+            print("📦 Cloning repository...")
+            github.clone_repo(data["repo_url"], destination, token)
+            print("✅ Repository cloned.")
+            print("🛠 Creating .env file...")
+            makeEnv(data["village_id"], data["template"], data["domain"], name, data["chatbot_id"])
+            print("✅ .env file created.")
+            print("🐳 Building Docker image...")
+            Docker.build(destination + "/Dockerfile", name)
+            print(f"✅ Image 'kominfomuaraenim/fe:{name}' built successfully.")
+            print("📦 Pushing image to Docker Hub...")
+            print("✅ Image pushed successfully.")
 
-        print(f"🚀 Triggering deployment update for village {data['village_id']}...")
-        UpdateBE(data["village_id"])
-        print(f"✅ Deployment update triggered for village {data['village_id']}.")
+            print(f"🚀 Triggering deployment update for village {data['village_id']}...")
+            UpdateBE(data["village_id"])
+            print(f"✅ Deployment update triggered for village {data['village_id']}.")
 
-        print("🎉 Deployment complete.\n")
+            print("🎉 Deployment complete.\n")
 
     except Exception as e:
         print(f"❌ Deployment failed: {e}")

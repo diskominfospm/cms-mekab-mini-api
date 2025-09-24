@@ -1,9 +1,11 @@
 from fastapi import FastAPI
+from fastapi.responses import Response
 import uvicorn
 import os
 import src.Route.Shared as Shared
 import src.Route.Deploy as Deploy
 from dotenv import load_dotenv
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 load_dotenv()
 app = FastAPI()
 
@@ -11,6 +13,12 @@ app = FastAPI()
 # (Opsional) contoh endpoint
 app.include_router(Shared.router)
 app.include_router(Deploy.router)
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics_endpoint() -> Response:
+    """Expose Prometheus metrics for scraping (Grafana via Prometheus)."""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 if __name__ == "__main__":
     # Bisa ambil dari environment variable juga
