@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request, Response, BackgroundTasks
 
 from src.Infra.Response.DefaultResponse import DefaultResponse
 from src.Infra.Monitoring.metrics import track_deploy_worker
+from src.Domain.Apps.UpdateBE import UpdateBEWithTemplate
 load_dotenv()
 router = APIRouter(
     prefix="/api/v1/deploy",
@@ -49,6 +50,7 @@ def run_deploy(data):
     from src.Domain.Apps import github, Docker
     from src.Domain.Apps.envMaker import makeEnv
     from src.Domain.Apps.UpdateBE import UpdateBE
+    from src.Domain.Apps.DeploymentStore import deployment_store
 
     name = data["name"]
     destination = f"./deployments/{name}"
@@ -64,6 +66,18 @@ def run_deploy(data):
             print("🛠 Creating .env file...")
             makeEnv(data["village_id"], data["template"], data["domain"], name, data["chatbot_id"])
             print("✅ .env file created.")
+            
+            # Save deployment data to store
+            deployment_store.save_deployment(data["village_id"], {
+                "village_id": data["village_id"],
+                "name": name,
+                "template": data["template"],
+                "domain": data["domain"],
+                "chatbot_id": data["chatbot_id"],
+                "repo_url": data["repo_url"],
+                "created_at": deployment_store._get_current_timestamp()
+            })
+            
             print("🐳 Building Docker image...")
             Docker.build(destination + "/Dockerfile", name)
             print(f"✅ Image 'kominfomuaraenim/fe:{name}' built successfully.")
@@ -129,6 +143,133 @@ async def prune_docker() -> Response:
             code=200,
             status_code=200
         )
+    except Exception as e:
+        return DefaultResponse.response_error(
+            message=str(e),
+            code=500,
+            status_code=500
+        )
+
+@router.post("/update-template")
+async def update_template(request: Request, background_tasks: BackgroundTasks) -> Response:
+    """
+    Endpoint untuk mengupdate template deployment
+    """
+    try:
+        data = await request.json()
+        
+        # Validasi data yang diperlukan
+        required = ["village_id", "template_id"]
+        for key in required:
+            if not data.get(key):
+                return DefaultResponse.response_error(
+                    message=f"{key} tidak boleh kosong",
+                    code=400,
+                    status_code=400
+                )
+        
+        village_id = data["village_id"]
+        new_template_id = data["template_id"]
+        
+        # Validasi template yang didukung
+        supported_templates = ["react", "next_js"]
+        if new_template_id not in supported_templates:
+            return DefaultResponse.response_error(
+                message=f"Template '{new_template_id}' tidak didukung. Template yang didukung: {supported_templates}",
+                code=400,
+                status_code=400
+            )
+        
+        # Jalankan update template di background
+        background_tasks.add_task(run_template_update, village_id, new_template_id)
+        
+        return DefaultResponse.response_success(
+            data={
+                "village_id": village_id,
+                "new_template_id": new_template_id,
+                "status": "updating"
+            },
+            message="Template update dimulai",
+            code=202,
+            status_code=202
+        )
+        
+    except Exception as e:
+        return DefaultResponse.response_error(
+            message=str(e),
+            code=500,
+            status_code=500
+        )
+
+def run_template_update(village_id, new_template_id):
+    """
+    Fungsi untuk menjalankan update template di background
+    """
+    try:
+        print(f"🔄 Starting template update for village {village_id} to template '{new_template_id}'")
+        
+        # Gunakan fungsi UpdateBEWithTemplate yang sudah dibuat
+        success = UpdateBEWithTemplate(village_id, new_template_id)
+        
+        if success:
+            print(f"✅ Template update completed successfully for village {village_id}")
+        else:
+            print(f"❌ Template update failed for village {village_id}")
+            
+    except Exception as e:
+        print(f"❌ Template update error for village {village_id}: {e}")
+
+@router.get("/deployment/{village_id}")
+async def get_deployment_info(village_id: str) -> Response:
+    """
+    Endpoint untuk mendapatkan informasi deployment village
+    """
+    try:
+        from src.Domain.Apps.DeploymentStore import deployment_store
+        
+        deployment_data = deployment_store.get_deployment(village_id)
+        
+        if not deployment_data:
+            return DefaultResponse.response_error(
+                message=f"Data deployment untuk village {village_id} tidak ditemukan",
+                code=404,
+                status_code=404
+            )
+        
+        return DefaultResponse.response_success(
+            data=deployment_data,
+            message="Data deployment berhasil diambil",
+            code=200,
+            status_code=200
+        )
+        
+    except Exception as e:
+        return DefaultResponse.response_error(
+            message=str(e),
+            code=500,
+            status_code=500
+        )
+
+@router.get("/deployment/{village_id}/template")
+async def get_current_template_endpoint(village_id: str) -> Response:
+    """
+    Endpoint untuk mendapatkan template saat ini untuk village
+    """
+    try:
+        from src.Domain.Apps.UpdateBE import get_current_template
+        
+        current_template = get_current_template(village_id)
+        
+        return DefaultResponse.response_success(
+            data={
+                "village_id": village_id,
+                "current_template": current_template
+            },
+            message="Template saat ini berhasil diambil",
+            code=200,
+            status_code=200
+        )
+        
     except Exception as e:
         return DefaultResponse.response_error(
             message=str(e),
