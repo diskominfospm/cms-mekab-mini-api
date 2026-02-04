@@ -53,8 +53,14 @@ def run_deploy(data):
     from src.Domain.Apps.DeploymentStore import deployment_store
 
     name = data["name"]
+    village_id = data["village_id"]
     destination = f"./deployments/{name}"
     token = os.getenv("GITHUB_TOKEN", "")
+
+    deployment_store.save_deployment(village_id, {
+        "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "running","started_at": deployment_store._get_current_timestamp()
+    })
+
 
     try:
         with track_deploy_worker():
@@ -68,14 +74,9 @@ def run_deploy(data):
             print("✅ .env file created.")
             
             # Save deployment data to store
-            deployment_store.save_deployment(data["village_id"], {
-                "village_id": data["village_id"],
-                "name": name,
-                "template": data["template"],
-                "domain": data["domain"],
-                "chatbot_id": data["chatbot_id"],
-                "repo_url": data["repo_url"],
-                "created_at": deployment_store._get_current_timestamp()
+            deployment_store.save_deployment(village_id, {
+                "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "building_image",    # ← opsional, lebih detail
+                "started_at": deployment_store._get_current_timestamp()
             })
             
             print("🐳 Building Docker image...")
@@ -87,10 +88,18 @@ def run_deploy(data):
             print(f"🚀 Triggering deployment update for village {data['village_id']}...")
             UpdateBE(data["village_id"])
             print(f"✅ Deployment update triggered for village {data['village_id']}.")
-
+            deployment_store.save_deployment(village_id, {
+                "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "completed",
+                "completed_at": deployment_store._get_current_timestamp()
+            })
             print("🎉 Deployment complete.\n")
 
     except Exception as e:
+        deployment_store.save_deployment(village_id, {
+            "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "failed",
+            "error": str(e),
+            "failed_at": deployment_store._get_current_timestamp()
+        })
         print(f"❌ Deployment failed: {e}")
         
 @router.post("/pull")
@@ -277,3 +286,11 @@ async def get_current_template_endpoint(village_id: str) -> Response:
             status_code=500
         )
     
+# Tambahkan di router kamu
+@router.get("/status/{village_id}")
+async def get_status(village_id: str):
+    from src.Domain.Apps.DeploymentStore import deployment_store
+    data = deployment_store.get_deployment(village_id)
+    if not data:
+        return {"status": "not_found"}
+    return {"status": data.get("status", "unknown")}
