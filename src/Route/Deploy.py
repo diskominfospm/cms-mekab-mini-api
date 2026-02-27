@@ -51,6 +51,7 @@ def run_deploy(data):
     from src.Domain.Apps.envMaker import makeEnv
     from src.Domain.Apps.UpdateBE import UpdateBE
     from src.Domain.Apps.DeploymentStore import deployment_store
+    from src.Domain.Apps.Kubectl import kubectl_deploy
 
     name = data["name"]
     village_id = data["village_id"]
@@ -81,9 +82,12 @@ def run_deploy(data):
             
             print("🐳 Building Docker image...")
             Docker.build(destination + "/Dockerfile", name)
-            print(f"✅ Image 'kominfomuaraenim/fe:{name}' built successfully.")
-            print("📦 Pushing image to Docker Hub...")
-            print("✅ Image pushed successfully.")
+            print(f"✅ Image 'kominfomuaraenim/fe:desa-{name}' built successfully & pushed to Docker Hub.")
+
+            # ☸️ Kubectl: cek & deploy/restart di Kubernetes
+            print("☸️ Memproses kubectl deployment...")
+            kubectl_deploy(name=name, template=data["template"])
+            print("✅ Kubectl deployment selesai.")
 
             print(f"🚀 Triggering deployment update for village {data['village_id']}...")
             UpdateBE(data["village_id"])

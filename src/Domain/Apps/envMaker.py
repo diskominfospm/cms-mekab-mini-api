@@ -16,6 +16,7 @@ def makeEnv(village_id,template,domain,name,chatbot_id):
                 VITE_CHATBOT_BASE_URL=https://aruna-ai.muaraenimkab.go.id
                 VITE_CHATBOT_ID={chatbot_id}
                 VITE_GMAPS_API_KEY=AIzaSyCQOfGyVl4ilh_iIacTXYPpQEJT_ZLrBUU
+                VITE_GOOGLE_ANALYTICS_ID=G-RL2N190BBK
                 """
         if(template=='next_js'):
              env= f"""
@@ -25,7 +26,7 @@ def makeEnv(village_id,template,domain,name,chatbot_id):
              NEXT_PUBLIC_CHATBOT_BASE_URL=https://aruna-ai.muaraenimkab.go.id
              NEXT_PUBLIC_CHATBOT_ID={chatbot_id}
              NEXT_PUBLIC_GMAPS_API_KEY=AIzaSyCQOfGyVl4ilh_iIacTXYPpQEJT_ZLrBUU
-	     NEXT_PUBLIC_GOOGLE_ANALYTICS_ID=G-RL2N190BBK
+	         NEXT_PUBLIC_GOOGLE_ANALYTICS_ID=G-RL2N190BBK
              """
         with open(env_path, "w") as f:
             f.write(env)
