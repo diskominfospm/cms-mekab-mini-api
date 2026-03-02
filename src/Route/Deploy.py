@@ -82,7 +82,7 @@ def run_deploy(data):
             
             print("🐳 Building Docker image...")
             Docker.build(destination + "/Dockerfile", name)
-            print(f"✅ Image 'kominfomuaraenim/fe:desa-{name}' built successfully & pushed to Docker Hub.")
+            print(f"✅ Image 'kominfomuaraenim/fe:{name}' built successfully & pushed to Docker Hub.")
 
             # ☸️ Kubectl: cek & deploy/restart di Kubernetes
             print("☸️ Memproses kubectl deployment...")

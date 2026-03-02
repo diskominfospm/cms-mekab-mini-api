@@ -6,7 +6,7 @@ import os
 
 def build(dockerfile_path: str, nama: str):
     build_context = os.path.dirname(os.path.abspath(dockerfile_path))
-    image_tag = f"kominfomuaraenim/fe:desa-{nama}"
+    image_tag = f"kominfomuaraenim/fe:{nama}"
     try:
         prune()
         print(f"🚧 Building image '{image_tag}' from {dockerfile_path} ...")
