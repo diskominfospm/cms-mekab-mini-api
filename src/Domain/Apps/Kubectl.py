@@ -272,13 +272,14 @@ spec:
     return yaml_content
 
 
-def generate_service_yaml(name: str, port: int) -> str:
+def generate_service_yaml(name: str, port: int, node_port: int) -> str:
     """
     Generate YAML Service (NodePort) untuk deployment.
     
     Args:
         name: Nama service (sama dengan nama deployment)
         port: Container port yang akan di-expose
+        node_port: Port eksternal yang akan dipakai di Node (kosong yang tersedia)
     
     Returns:
         String YAML service.
@@ -299,11 +300,12 @@ spec:
       protocol: TCP
       port: {port}
       targetPort: {port}
+      nodePort: {node_port}
   sessionAffinity: None
   externalTrafficPolicy: Cluster
 """
     return yaml_content
-
+z
 
 def apply_from_yaml(yaml_content: str) -> None:
     """
@@ -383,7 +385,7 @@ def apply_deployment(name: str, template: str, image: str) -> None:
     available_port = get_available_port()
 
     print(f"📄 Membuat Service YAML untuk '{name}' (port: {available_port} → {container_port})...")
-    service_yaml = generate_service_yaml(name, container_port)
+    service_yaml = generate_service_yaml(name, container_port, available_port)
     print(f"🚀 Applying Service '{name}'...")
     apply_from_yaml(service_yaml)
     print(f"✅ Service '{name}' berhasil dibuat dengan NodePort {available_port}.")
