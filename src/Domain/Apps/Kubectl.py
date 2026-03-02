@@ -305,35 +305,23 @@ spec:
   externalTrafficPolicy: Cluster
 """
     return yaml_content
-z
-
-def apply_from_yaml(yaml_content: str) -> None:
+def apply_from_file(file_path: str) -> None:
     """
-    Apply YAML ke Kubernetes menggunakan kubectl apply.
-    Menulis ke temporary file lalu menjalankan kubectl apply -f.
+    Apply YAML ke Kubernetes dari file yang tersimpan.
     
     Args:
-        yaml_content: String konten YAML.
+        file_path: Path absolut/relatif ke file YAML.
     
     Raises:
         RuntimeError: Jika kubectl apply gagal.
     """
-    with tempfile.NamedTemporaryFile(
-        mode='w',
-        suffix='.yaml',
-        delete=False,
-        encoding='utf-8'
-    ) as tmp_file:
-        tmp_file.write(yaml_content)
-        tmp_path = tmp_file.name
-
     try:
-        result = _run_kubectl(["apply", "-f", tmp_path], capture_output=True)
+        result = _run_kubectl(["apply", "-f", file_path], capture_output=True)
         if result.returncode != 0:
             raise RuntimeError(f"kubectl apply gagal:\n{result.stderr}")
         print(f"✅ kubectl apply berhasil:\n{result.stdout.strip()}")
-    finally:
-        os.unlink(tmp_path)
+    except Exception as e:
+        raise RuntimeError(f"Gagal menjalankan kubectl eksekusi untuk {file_path}: {e}")
 
 
 def rollout_restart(name: str) -> None:
@@ -361,10 +349,10 @@ def apply_deployment(name: str, template: str, image: str) -> None:
     """
     Orkestrasi pembuatan Deployment + Service baru di Kubernetes.
     1. Generate YAML Deployment
-    2. Apply Deployment
-    3. Cari port tersedia
-    4. Generate YAML Service
-    5. Apply Service
+    2. Cari port tersedia
+    3. Generate YAML Service
+    4. Gabungkan & simpan permanent di folder deployments/{name}/{name}.yaml
+    5. Apply file tersebut
     
     Args:
         name: Nama deployment (contoh: 'desa-air-asam')
@@ -373,22 +361,31 @@ def apply_deployment(name: str, template: str, image: str) -> None:
     """
     container_port = TEMPLATE_CONTAINER_PORT.get(template, 8080)
 
-    # 1. Apply Deployment
-    print(f"📄 Membuat Deployment YAML untuk '{name}' (template: {template})...")
+    print(f"📄 Membuat definisi Deployment untuk '{name}' (template: {template})...")
     deployment_yaml = generate_deployment_yaml(name, template, image)
-    print(f"🚀 Applying Deployment '{name}'...")
-    apply_from_yaml(deployment_yaml)
-    print(f"✅ Deployment '{name}' berhasil dibuat.")
 
-    # 2. Cari port tersedia & apply Service
     print(f"🔍 Mencari NodePort tersedia...")
     available_port = get_available_port()
 
-    print(f"📄 Membuat Service YAML untuk '{name}' (port: {available_port} → {container_port})...")
+    print(f"📄 Membuat definisi Service untuk '{name}' (port: {available_port} → {container_port})...")
     service_yaml = generate_service_yaml(name, container_port, available_port)
-    print(f"🚀 Applying Service '{name}'...")
-    apply_from_yaml(service_yaml)
-    print(f"✅ Service '{name}' berhasil dibuat dengan NodePort {available_port}.")
+
+    # Gabungkan menjadi satu file YAML
+    full_yaml = f"{deployment_yaml}\n---\n{service_yaml}"
+
+    # Simpan YAML di folder /deployments/{name}/
+    output_dir = f"./deployments/{name}"
+    os.makedirs(output_dir, exist_ok=True)
+    yaml_path = os.path.join(output_dir, f"{name}.yaml")
+
+    with open(yaml_path, "w", encoding="utf-8") as f:
+        f.write(full_yaml)
+    
+    print(f"💾 File konfigurasi disimpan permanen secara lokal di: {yaml_path}")
+
+    # Apply ke cluster dari file fisik
+    print(f"🚀 Applying Deployment & Service untuk '{name}' ke Kubernetes...")
+    apply_from_file(yaml_path)
 
 
 def kubectl_deploy(name: str, template: str) -> None:
