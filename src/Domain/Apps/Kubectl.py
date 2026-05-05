@@ -387,15 +387,21 @@ def apply_deployment(name: str, template: str, image: str) -> None:
     print(f"🚀 Applying Deployment & Service untuk '{name}' ke Kubernetes...")
     apply_from_file(yaml_path)
 
+    return available_port
 
-def kubectl_deploy(name: str, template: str) -> None:
+
+def kubectl_deploy(name: str, template: str) -> int | None:
     """
     Entry point utama: periksa keberadaan deployment lalu rollout restart
     atau buat deployment baru beserta servicenya.
-    
+
     Args:
         name: Nama deployment (dari data['name'], contoh: 'desa-air-asam')
         template: Tipe template ('react' atau 'next_js')
+
+    Returns:
+        int  → NodePort yang baru dialokasikan (deployment baru dibuat)
+        None → deployment sudah ada, hanya rollout restart (Caddy tidak perlu diupdate)
     """
     image = f"kominfomuaraenim/fe:{name}"
     print(f"\n☸️  Memproses kubectl deployment untuk '{name}' (image: {image})...")
@@ -403,8 +409,10 @@ def kubectl_deploy(name: str, template: str) -> None:
     if check_deployment_exists(name):
         print(f"🔄 Deployment '{name}' sudah ada → melakukan rollout restart...")
         rollout_restart(name)
+        print(f"✅ Proses kubectl selesai untuk '{name}'.\n")
+        return None
     else:
         print(f"🆕 Deployment '{name}' belum ada → membuat deployment dan service baru...")
-        apply_deployment(name, template, image)
-
-    print(f"✅ Proses kubectl selesai untuk '{name}'.\n")
+        node_port = apply_deployment(name, template, image)
+        print(f"✅ Proses kubectl selesai untuk '{name}' dengan NodePort {node_port}.\n")
+        return node_port

@@ -52,6 +52,7 @@ def run_deploy(data):
     from src.Domain.Apps.UpdateBE import UpdateBE
     from src.Domain.Apps.DeploymentStore import deployment_store
     from src.Domain.Apps.Kubectl import kubectl_deploy
+    from src.Domain.Apps.Caddy import caddy_add_domain
 
     name = data["name"]
     village_id = data["village_id"]
@@ -86,8 +87,16 @@ def run_deploy(data):
 
             # ☸️ Kubectl: cek & deploy/restart di Kubernetes
             print("☸️ Memproses kubectl deployment...")
-            kubectl_deploy(name=name, template=data["template"])
+            node_port = kubectl_deploy(name=name, template=data["template"])
             print("✅ Kubectl deployment selesai.")
+
+            # 🌐 Caddy: tambahkan reverse proxy jika deployment baru
+            if node_port is not None:
+                print("🌐 Deployment baru terdeteksi, menambahkan entri Caddy...")
+                caddy_add_domain(domain=data["domain"], node_port=node_port)
+                print("✅ Entri Caddy selesai.")
+            else:
+                print("ℹ️ Rollout restart, Caddyfile tidak diubah.")
 
             print(f"🚀 Triggering deployment update for village {data['village_id']}...")
             UpdateBE(data["village_id"])
