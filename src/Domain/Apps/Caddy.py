@@ -28,7 +28,10 @@ def check_domain_exists(domain: str, content: str) -> bool:
     Returns:
         True jika domain ditemukan, False jika belum ada.
     """
-    return f"{domain} {{" in content or f"{domain}{{" in content
+    import re
+
+    pattern = re.compile(rf"(?<![a-zA-Z0-9.-]){re.escape(domain)}\s*\{{")
+    return bool(pattern.search(content))
 
 
 def get_existing_port(domain: str, content: str) -> int | None:
@@ -44,9 +47,9 @@ def get_existing_port(domain: str, content: str) -> int | None:
         int port jika ditemukan, None jika tidak bisa diparsing.
     """
     import re
-    # Cari blok domain dan ambil angka setelah 'import proxy_backend'
+    # Cari blok domain tepat dan ambil angka setelah 'import proxy_backend'
     pattern = re.compile(
-        rf"{re.escape(domain)}\s*{{[^}}]*import\s+proxy_backend\s+(\d+)[^}}]*}}",
+        rf"(?<![a-zA-Z0-9.-]){re.escape(domain)}\s*{{[^}}]*import\s+proxy_backend\s+(\d+)[^}}]*}}",
         re.DOTALL
     )
     match = pattern.search(content)
@@ -71,7 +74,7 @@ def update_domain_port(domain: str, new_port: int, content: str) -> str:
     import re
     # Replace 'import proxy_backend {angka_lama}' hanya di dalam blok domain ini
     pattern = re.compile(
-        rf"({re.escape(domain)}\s*{{[^}}]*import\s+proxy_backend\s+)(\d+)([^}}]*}})",
+        rf"((?<![a-zA-Z0-9.-]){re.escape(domain)}\s*{{[^}}]*import\s+proxy_backend\s+)(\d+)([^}}]*}})",
         re.DOTALL
     )
     return pattern.sub(rf"\g<1>{new_port}\g<3>", content, count=1)
