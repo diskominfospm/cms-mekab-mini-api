@@ -90,13 +90,20 @@ def run_deploy(data):
             node_port = kubectl_deploy(name=name, template=data["template"])
             print("✅ Kubectl deployment selesai.")
 
-            # 🌐 Caddy: tambahkan reverse proxy jika deployment baru
-            if node_port is not None:
-                print("🌐 Deployment baru terdeteksi, menambahkan entri Caddy...")
-                caddy_add_domain(domain=data["domain"], node_port=node_port)
-                print("✅ Entri Caddy selesai.")
+            # 🌐 Reverse Proxy Driver: Caddy atau Traefik
+            driver = os.getenv("REVERSE_PROXY_DRIVER", "caddy")
+            if driver == "traefik":
+                from src.Domain.Apps.Traefik import traefik_add_domain
+                print("🌐 Driver Traefik terdeteksi, meng-apply Traefik Ingress...")
+                traefik_add_domain(name=name, domain=data["domain"], template=data["template"])
+                print("✅ Traefik Ingress selesai.")
             else:
-                print("ℹ️ Rollout restart, Caddyfile tidak diubah.")
+                if node_port is not None:
+                    print("🌐 Deployment baru terdeteksi, menambahkan entri Caddy...")
+                    caddy_add_domain(domain=data["domain"], node_port=node_port)
+                    print("✅ Entri Caddy selesai.")
+                else:
+                    print("ℹ️ Rollout restart / mode NodePort eksis, Caddyfile tidak diubah.")
 
             print(f"🚀 Triggering deployment update for village {data['village_id']}...")
             UpdateBE(data["village_id"])

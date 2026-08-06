@@ -305,6 +305,39 @@ spec:
   externalTrafficPolicy: Cluster
 """
     return yaml_content
+
+
+def generate_service_clusterip_yaml(name: str, port: int) -> str:
+    """
+    Generate YAML Service (ClusterIP) untuk deployment pada Ingress Controller (seperti Traefik).
+    
+    Args:
+        name: Nama service (sama dengan nama deployment)
+        port: Container port yang akan di-expose
+    
+    Returns:
+        String YAML service.
+    """
+    yaml_content = f"""apiVersion: v1
+kind: Service
+metadata:
+  name: {name}
+  namespace: {NAMESPACE}
+  labels:
+    app: {name}
+spec:
+  type: ClusterIP
+  selector:
+    app: {name}
+  ports:
+    - name: http
+      protocol: TCP
+      port: {port}
+      targetPort: {port}
+"""
+    return yaml_content
+
+
 def apply_from_file(file_path: str) -> None:
     """
     Apply YAML ke Kubernetes dari file yang tersimpan.
@@ -345,12 +378,12 @@ def rollout_restart(name: str) -> None:
     print(f"✅ Rollout restart berhasil untuk '{name}'.")
 
 
-def apply_deployment(name: str, template: str, image: str) -> None:
+def apply_deployment(name: str, template: str, image: str) -> int | None:
     """
     Orkestrasi pembuatan Deployment + Service baru di Kubernetes.
     1. Generate YAML Deployment
-    2. Cari port tersedia
-    3. Generate YAML Service
+    2. Cari port tersedia (jika mode caddy/NodePort)
+    3. Generate YAML Service (NodePort atau ClusterIP)
     4. Gabungkan & simpan permanent di folder deployments/{name}/{name}.yaml
     5. Apply file tersebut
     
@@ -358,17 +391,25 @@ def apply_deployment(name: str, template: str, image: str) -> None:
         name: Nama deployment (contoh: 'desa-air-asam')
         template: Tipe template ('react' atau 'next_js')
         image: Docker image tag
+        
+    Returns:
+        int | None: NodePort jika mode caddy/NodePort, None jika mode traefik/ClusterIP
     """
     container_port = TEMPLATE_CONTAINER_PORT.get(template, 8080)
+    driver = os.getenv("REVERSE_PROXY_DRIVER", "caddy")
 
     print(f"📄 Membuat definisi Deployment untuk '{name}' (template: {template})...")
     deployment_yaml = generate_deployment_yaml(name, template, image)
 
-    print(f"🔍 Mencari NodePort tersedia...")
-    available_port = get_available_port()
-
-    print(f"📄 Membuat definisi Service untuk '{name}' (port: {available_port} → {container_port})...")
-    service_yaml = generate_service_yaml(name, container_port, available_port)
+    if driver == "traefik":
+        print(f"📄 Driver 'traefik' terdeteksi → Membuat Service ClusterIP (port: {container_port})...")
+        service_yaml = generate_service_clusterip_yaml(name, container_port)
+        available_port = None
+    else:
+        print(f"🔍 Driver '{driver}' terdeteksi → Mencari NodePort tersedia...")
+        available_port = get_available_port()
+        print(f"📄 Membuat definisi Service NodePort untuk '{name}' (port: {available_port} → {container_port})...")
+        service_yaml = generate_service_yaml(name, container_port, available_port)
 
     # Gabungkan menjadi satu file YAML
     full_yaml = f"{deployment_yaml}\n---\n{service_yaml}"
@@ -400,8 +441,8 @@ def kubectl_deploy(name: str, template: str) -> int | None:
         template: Tipe template ('react' atau 'next_js')
 
     Returns:
-        int  → NodePort yang baru dialokasikan (deployment baru dibuat)
-        None → deployment sudah ada, hanya rollout restart (Caddy tidak perlu diupdate)
+        int  → NodePort yang baru dialokasikan (deployment baru dibuat dengan Caddy)
+        None → deployment sudah ada (rollout restart) atau menggunakan mode Traefik ClusterIP
     """
     image = f"kominfomuaraenim/fe:{name}"
     print(f"\n☸️  Memproses kubectl deployment untuk '{name}' (image: {image})...")
@@ -414,5 +455,5 @@ def kubectl_deploy(name: str, template: str) -> int | None:
     else:
         print(f"🆕 Deployment '{name}' belum ada → membuat deployment dan service baru...")
         node_port = apply_deployment(name, template, image)
-        print(f"✅ Proses kubectl selesai untuk '{name}' dengan NodePort {node_port}.\n")
+        print(f"✅ Proses kubectl selesai untuk '{name}'.\n")
         return node_port
