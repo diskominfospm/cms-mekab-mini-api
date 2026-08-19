@@ -1,6 +1,3 @@
-from src.Domain.Apps import github
-from src.Domain.Apps import Docker
-
 import os
 from dotenv import load_dotenv
 
@@ -8,7 +5,7 @@ from fastapi import APIRouter, Request, Response, BackgroundTasks
 
 from src.Infra.Response.DefaultResponse import DefaultResponse
 from src.Infra.Monitoring.metrics import track_deploy_worker
-from src.Domain.Apps.UpdateBE import UpdateBEWithTemplate
+from src.Domain.Apps.UpdateBE import UpdateBE
 load_dotenv()
 router = APIRouter(
     prefix="/api/v1/deploy",
@@ -16,78 +13,100 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 @router.post("")
-async def deploy_github(request: Request, background_tasks: BackgroundTasks) -> Response:
+async def deploy_site(request: Request, background_tasks: BackgroundTasks) -> Response:
+    """
+    Endpoint deploy site / desa baru (Zero-Build Fast Deploy).
+    Tidak melakukan git clone atau docker build.
+    Langsung menggunakan image template yang sudah di-build via /api/v1/template/build.
+
+    Payload dari CMS:
+    {
+        "id": 30,
+        "name": "puskesmas-ujanmas",
+        "village_id": "30",
+        "template_id": 6,
+        "domain": "puskesmas-ujanmas.muaraenimkab.go.id",
+        "chatbot_id": "chatbot-uuid-optional"
+    }
+    """
     try:
         data = await request.json()
 
-        # validasi data seperti biasa ...
-        required = ["repo_url", "name", "village_id", "template", "domain", "chatbot_id"]
+        required = ["name", "village_id", "template_id", "domain"]
         for key in required:
-            if not data.get(key):
+            if data.get(key) is None:
                 return DefaultResponse.response_error(
-                    message=f"{key} tidak boleh kosong",
+                    message=f"Field '{key}' tidak boleh kosong",
                     code=400,
-                    status_code=400
+                    status_code=400,
                 )
 
-        # Langsung return response, tapi proses jalan di background
         background_tasks.add_task(run_deploy, data)
 
         return DefaultResponse.response_success(
-            data={"status": "running"},
+            data={
+                "status": "running",
+                "name": data["name"],
+                "template_id": data["template_id"],
+            },
             message="Deployment dimulai",
             code=202,
-            status_code=202
+            status_code=202,
         )
     except Exception as e:
         return DefaultResponse.response_error(
             message=str(e),
             code=500,
-            status_code=500
+            status_code=500,
         )
 def run_deploy(data):
-    import os
-    from src.Domain.Apps import github, Docker
-    from src.Domain.Apps.envMaker import makeEnv
-    from src.Domain.Apps.UpdateBE import UpdateBE
+    """
+    Background worker: Zero-Build Fast Deploy.
+    Tidak melakukan git clone maupun docker build.
+    Langsung menggunakan image template dari registry berdasarkan template_id.
+    Data desa diinjeksi ke Pod Kubernetes secara runtime (Safe Env Injection).
+    """
     from src.Domain.Apps.DeploymentStore import deployment_store
     from src.Domain.Apps.Kubectl import kubectl_deploy
     from src.Domain.Apps.Caddy import caddy_add_domain
+    from src.Domain.Apps.TemplateStore import template_store
 
     name = data["name"]
-    village_id = data["village_id"]
-    destination = f"./deployments/{name}"
-    token = os.getenv("GITHUB_TOKEN", "")
+    village_id = str(data["village_id"])
+    template_id = int(data["template_id"])
+    domain = data["domain"]
+    chatbot_id = str(data.get("chatbot_id", ""))
+
+    # Ambil info framework dari template registry
+    framework = template_store.get_framework(template_id)
+    image = template_store.get_image_tag(template_id)
 
     deployment_store.save_deployment(village_id, {
-        "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "running","started_at": deployment_store._get_current_timestamp()
+        "village_id": village_id,
+        "name": name,
+        "template_id": template_id,
+        "framework": framework,
+        "domain": domain,
+        "chatbot_id": chatbot_id,
+        "status": "running",
+        "started_at": deployment_store._get_current_timestamp(),
     })
-
 
     try:
         with track_deploy_worker():
-            Docker.prune()  # Prune Docker before starting deployment
-            print(f"\n✅ Starting deployment for: {name}")
-            print("📦 Cloning repository...")
-            github.clone_repo(data["repo_url"], destination, token)
-            print("✅ Repository cloned.")
-            print("🛠 Creating .env file...")
-            makeEnv(data["village_id"], data["template"], data["domain"], name, data["chatbot_id"])
-            print("✅ .env file created.")
-            
-            # Save deployment data to store
-            deployment_store.save_deployment(village_id, {
-                "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "building_image",    # ← opsional, lebih detail
-                "started_at": deployment_store._get_current_timestamp()
-            })
-            
-            print("🐳 Building Docker image...")
-            Docker.build(destination + "/Dockerfile", name)
-            print(f"✅ Image 'kominfomuaraenim/fe:{name}' built successfully & pushed to Docker Hub.")
+            print(f"\n✅ [Zero-Build Deploy] Memulai deployment untuk: {name}")
+            print(f"   📦 Image Template: {image} (template_id={template_id})")
+            print(f"   🔧 Framework: {framework}")
 
-            # ☸️ Kubectl: cek & deploy/restart di Kubernetes
-            print("☸️ Memproses kubectl deployment...")
-            node_port = kubectl_deploy(name=name, template=data["template"])
+            # ☸️ Kubectl: apply/restart deployment dengan Safe Env Injection
+            print("☸️  Memproses kubectl deployment...")
+            node_port = kubectl_deploy(
+                name=name,
+                template_id=template_id,
+                village_id=village_id,
+                domain=domain,
+                chatbot_id=chatbot_id,
+            )
             print("✅ Kubectl deployment selesai.")
 
             # 🌐 Reverse Proxy Driver: Caddy atau Traefik
@@ -95,30 +114,42 @@ def run_deploy(data):
             if driver == "traefik":
                 from src.Domain.Apps.Traefik import traefik_add_domain
                 print("🌐 Driver Traefik terdeteksi, meng-apply Traefik Ingress...")
-                traefik_add_domain(name=name, domain=data["domain"], template=data["template"])
+                traefik_add_domain(name=name, domain=domain, template=framework)
                 print("✅ Traefik Ingress selesai.")
             else:
                 if node_port is not None:
                     print("🌐 Deployment baru terdeteksi, menambahkan entri Caddy...")
-                    caddy_add_domain(domain=data["domain"], node_port=node_port)
+                    caddy_add_domain(domain=domain, node_port=node_port)
                     print("✅ Entri Caddy selesai.")
                 else:
-                    print("ℹ️ Rollout restart / mode NodePort eksis, Caddyfile tidak diubah.")
+                    print("ℹ️  Rollout restart / mode NodePort eksis, Caddyfile tidak diubah.")
 
-            print(f"🚀 Triggering deployment update for village {data['village_id']}...")
-            UpdateBE(data["village_id"])
-            print(f"✅ Deployment update triggered for village {data['village_id']}.")
+            # 🔔 Callback webhook ke Backend CMS
+            print(f"🚀 Triggering webhook UpdateBE untuk village {village_id}...")
+            UpdateBE(village_id)
+            print(f"✅ Webhook UpdateBE selesai untuk village {village_id}.")
+
             deployment_store.save_deployment(village_id, {
-                "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "completed",
-                "completed_at": deployment_store._get_current_timestamp()
+                "village_id": village_id,
+                "name": name,
+                "template_id": template_id,
+                "framework": framework,
+                "domain": domain,
+                "chatbot_id": chatbot_id,
+                "status": "completed",
+                "completed_at": deployment_store._get_current_timestamp(),
             })
             print("🎉 Deployment complete.\n")
 
     except Exception as e:
         deployment_store.save_deployment(village_id, {
-            "village_id": data["village_id"],"name": data["name"],"template": data["template"],"domain": data["domain"],"chatbot_id": data["chatbot_id"],"repo_url": data["repo_url"],"status": "failed",
+            "village_id": village_id,
+            "name": name,
+            "template_id": template_id,
+            "domain": domain,
+            "status": "failed",
             "error": str(e),
-            "failed_at": deployment_store._get_current_timestamp()
+            "failed_at": deployment_store._get_current_timestamp(),
         })
         print(f"❌ Deployment failed: {e}")
         
@@ -182,71 +213,106 @@ async def prune_docker() -> Response:
 @router.post("/update-template")
 async def update_template(request: Request, background_tasks: BackgroundTasks) -> Response:
     """
-    Endpoint untuk mengupdate template deployment
+    Endpoint untuk mengubah template satu desa/site.
+    Instan: hanya update image Pod ke template baru dan rollout restart.
+    Tidak perlu build Docker.
+
+    Payload dari CMS:
+    {
+        "village_id": "30",
+        "name": "puskesmas-ujanmas",
+        "template_id": 7
+    }
     """
     try:
         data = await request.json()
-        
-        # Validasi data yang diperlukan
-        required = ["village_id", "template_id"]
+
+        required = ["village_id", "name", "template_id"]
         for key in required:
-            if not data.get(key):
+            if data.get(key) is None:
                 return DefaultResponse.response_error(
-                    message=f"{key} tidak boleh kosong",
+                    message=f"Field '{key}' tidak boleh kosong",
                     code=400,
-                    status_code=400
+                    status_code=400,
                 )
-        
-        village_id = data["village_id"]
-        new_template_id = data["template_id"]
-        
-        # Validasi template yang didukung
-        supported_templates = ["react", "next_js"]
-        if new_template_id not in supported_templates:
+
+        village_id = str(data["village_id"])
+        name = data["name"]
+        new_template_id = int(data["template_id"])
+
+        # Validasi template terdaftar di registry
+        from src.Domain.Apps.TemplateStore import template_store
+        if not template_store.get_template(new_template_id):
             return DefaultResponse.response_error(
-                message=f"Template '{new_template_id}' tidak didukung. Template yang didukung: {supported_templates}",
+                message=f"Template dengan id={new_template_id} belum di-build. Jalankan POST /api/v1/template/build terlebih dahulu.",
                 code=400,
-                status_code=400
+                status_code=400,
             )
-        
-        # Jalankan update template di background
-        background_tasks.add_task(run_template_update, village_id, new_template_id)
-        
+
+        background_tasks.add_task(run_template_update, village_id, name, new_template_id, data)
+
         return DefaultResponse.response_success(
             data={
                 "village_id": village_id,
+                "name": name,
                 "new_template_id": new_template_id,
-                "status": "updating"
+                "status": "updating",
             },
             message="Template update dimulai",
             code=202,
-            status_code=202
+            status_code=202,
         )
-        
+
     except Exception as e:
         return DefaultResponse.response_error(
             message=str(e),
             code=500,
-            status_code=500
+            status_code=500,
         )
 
-def run_template_update(village_id, new_template_id):
+def run_template_update(village_id: str, name: str, new_template_id: int, original_data: dict):
     """
-    Fungsi untuk menjalankan update template di background
+    Background worker: Update template satu desa secara instan.
+    Hanya mengganti image Pod ke template baru dan rollout restart.
+    Tidak perlu clone repo atau build Docker.
     """
+    from src.Domain.Apps.DeploymentStore import deployment_store
+    from src.Domain.Apps.Kubectl import kubectl_deploy
+    from src.Domain.Apps.TemplateStore import template_store
+
+    domain = original_data.get("domain", "")
+    chatbot_id = str(original_data.get("chatbot_id", ""))
+
+    # Jika domain tidak di payload, ambil dari deployment store
+    if not domain:
+        saved = deployment_store.get_deployment(village_id)
+        if saved:
+            domain = saved.get("domain", "")
+            chatbot_id = saved.get("chatbot_id", chatbot_id)
+
     try:
-        print(f"🔄 Starting template update for village {village_id} to template '{new_template_id}'")
-        
-        # Gunakan fungsi UpdateBEWithTemplate yang sudah dibuat
-        success = UpdateBEWithTemplate(village_id, new_template_id)
-        
-        if success:
-            print(f"✅ Template update completed successfully for village {village_id}")
-        else:
-            print(f"❌ Template update failed for village {village_id}")
-            
+        framework = template_store.get_framework(new_template_id)
+        image = template_store.get_image_tag(new_template_id)
+        print(f"🔄 Update template desa '{name}' (village_id={village_id}) → template_id={new_template_id} ({framework}, {image})")
+
+        # Rollout restart dengan image dan env baru
+        kubectl_deploy(
+            name=name,
+            template_id=new_template_id,
+            village_id=village_id,
+            domain=domain,
+            chatbot_id=chatbot_id,
+        )
+
+        # Update registry lokal
+        deployment_store.update_template(village_id, str(new_template_id))
+
+        # Callback webhook ke Backend CMS
+        UpdateBE(village_id)
+        print(f"✅ Template update selesai untuk '{name}' (village_id={village_id}).")
+
     except Exception as e:
-        print(f"❌ Template update error for village {village_id}: {e}")
+        print(f"❌ Template update error untuk '{name}' (village_id={village_id}): {e}")
 
 @router.get("/deployment/{village_id}")
 async def get_deployment_info(village_id: str) -> Response:

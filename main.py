@@ -4,6 +4,7 @@ import uvicorn
 import os
 import src.Route.Shared as Shared
 import src.Route.Deploy as Deploy
+import src.Route.Template as Template
 from dotenv import load_dotenv
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 load_dotenv()
@@ -13,6 +14,7 @@ app = FastAPI()
 # (Opsional) contoh endpoint
 app.include_router(Shared.router)
 app.include_router(Deploy.router)
+app.include_router(Template.router)
 
 
 @app.get("/metrics", include_in_schema=False)
