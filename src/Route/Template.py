@@ -1,7 +1,7 @@
 import os
 import time
 import subprocess
-from fastapi import APIRouter, Request, Response, BackgroundTasks
+from fastapi import APIRouter, Request, Response, BackgroundTasks, Body, Path
 from dotenv import load_dotenv
 
 from src.Infra.Response.DefaultResponse import DefaultResponse
@@ -10,13 +10,22 @@ from src.Domain.Apps.TemplateStore import (
     FRAMEWORK_TYPE_MAP,
     resolve_framework,
 )
+from src.Domain.Schema.ApiSchema import (
+    TemplateBuildRequest,
+    TemplateRestartAllRequest,
+    BaseApiResponse,
+)
 
 load_dotenv()
 
 router = APIRouter(
     prefix="/api/v1/template",
-    tags=["Template"],
-    responses={404: {"description": "Not found"}},
+    tags=["Template Management (CMS Platform Level)"],
+    responses={
+        400: {"description": "Bad Request - Validasi payload gagal"},
+        404: {"description": "Not Found - Template tidak ditemukan"},
+        500: {"description": "Internal Server Error"},
+    },
 )
 
 DOCKER_TEMPLATE_REPO = os.getenv("DOCKER_TEMPLATE_REPO", "kominfomuaraenim/cms-mekab-user-fe")
@@ -27,35 +36,29 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 # Endpoint: Build / Update Template
 # ---------------------------------------------------------------------------
 
-@router.post("/build")
-async def build_template(request: Request, background_tasks: BackgroundTasks) -> Response:
-    """
-    Endpoint untuk di-hit oleh CMS saat ada penambahan atau update data template.
-    Melakukan clone repo template, build Docker image generic, push ke Docker Hub,
-    lalu opsional melakukan Safe Batch Rollout Restart untuk semua site yang menggunakan template tersebut.
+@router.post(
+    "/build",
+    summary="Build & Push Image Template (CRUD Template Hook)",
+    description="""
+**Endpoint untuk di-hit oleh CMS saat ada penambahan atau update data template.**
 
-    Payload yang diharapkan dari CMS:
-    {
-        "id": 6,
-        "name": "White and Gray Template",
-        "type": "template_next",         # "template_next" | "template_react"
-        "version": "2.15",
-        "github_url": "https://github.com/muhammadbachtiar/user-desa-template-3.git",
-        "auto_restart_sites": true       # opsional, default: false
-    }
-    """
+**Alur Kerja:**
+1. Clone / Pull repository frontend template dari `github_url`.
+2. Deteksi framework (`template_next` → Next.js port 3000 / `template_react` → React Vite port 8080).
+3. Jalankan `docker build` untuk membuat image generik template: `kominfomuaraenim/cms-mekab-user-fe:template-{id}`.
+4. Push image ke Docker Hub (tag latest & tag versi).
+5. Simpan metadata template ke registry lokal.
+6. *(Opsional)* Jika `auto_restart_sites: true`, jalankan **Safe Batch Rollout Restart** otomatis untuk seluruh Pod desa yang menggunakan template ini tanpa downtime.
+    """,
+    response_model=BaseApiResponse,
+    status_code=202,
+)
+async def build_template(
+    payload: TemplateBuildRequest,
+    background_tasks: BackgroundTasks,
+) -> Response:
     try:
-        data = await request.json()
-
-        required = ["id", "github_url"]
-        for key in required:
-            if not data.get(key):
-                return DefaultResponse.response_error(
-                    message=f"Field '{key}' tidak boleh kosong",
-                    code=400,
-                    status_code=400,
-                )
-
+        data = payload.dict()
         template_id = int(data["id"])
         auto_restart = data.get("auto_restart_sites", False)
 
@@ -64,7 +67,9 @@ async def build_template(request: Request, background_tasks: BackgroundTasks) ->
         return DefaultResponse.response_success(
             data={
                 "template_id": template_id,
+                "name": data.get("name"),
                 "status": "building",
+                "image_target": f"{DOCKER_TEMPLATE_REPO}:template-{template_id}",
                 "auto_restart_sites": auto_restart,
             },
             message=f"Build template-{template_id} dimulai di background",
@@ -83,27 +88,26 @@ async def build_template(request: Request, background_tasks: BackgroundTasks) ->
 # Endpoint: Restart Manual Semua Site Berdasarkan Template
 # ---------------------------------------------------------------------------
 
-@router.post("/{template_id}/restart-all")
+@router.post(
+    "/{template_id}/restart-all",
+    summary="Manual Safe Batch Rollout Restart untuk Template",
+    description="""
+**Trigger manual Safe Batch Rollout Restart untuk seluruh site yang menggunakan template_id tertentu.**
+
+Dapat digunakan saat ingin me-refresh Pod desa tanpa perlu mem-build ulang image.
+Restart dilakukan secara **bertahap (batching)** dengan jeda waktu untuk menjaga CPU & RAM server tetap stabil.
+    """,
+    response_model=BaseApiResponse,
+    status_code=202,
+)
 async def restart_all_by_template(
-    template_id: int, request: Request, background_tasks: BackgroundTasks
+    template_id: int = Path(..., example=6, description="ID template dari CMS"),
+    payload: TemplateRestartAllRequest = Body(TemplateRestartAllRequest()),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
 ) -> Response:
-    """
-    Trigger manual Safe Batch Rollout Restart untuk semua site yang menggunakan template_id tertentu.
-    Dapat digunakan tanpa harus rebuild image terlebih dahulu.
-
-    Query parameter opsional:
-        batch_size (int): Jumlah deployment per batch. Default: 10
-        delay_seconds (int): Jeda antar batch dalam detik. Default: 4
-    """
     try:
-        body = {}
-        try:
-            body = await request.json()
-        except Exception:
-            pass
-
-        batch_size = int(body.get("batch_size", 10))
-        delay_seconds = int(body.get("delay_seconds", 4))
+        batch_size = payload.batch_size
+        delay_seconds = payload.delay_seconds
 
         # Validasi template terdaftar
         tmpl = template_store.get_template(template_id)
@@ -121,6 +125,7 @@ async def restart_all_by_template(
         return DefaultResponse.response_success(
             data={
                 "template_id": template_id,
+                "template_name": tmpl.get("name"),
                 "status": "restarting",
                 "batch_size": batch_size,
                 "delay_seconds": delay_seconds,
@@ -141,11 +146,13 @@ async def restart_all_by_template(
 # Endpoint: Daftar Template
 # ---------------------------------------------------------------------------
 
-@router.get("")
+@router.get(
+    "",
+    summary="Daftar Template Terdaftar",
+    description="Mengambil seluruh daftar template yang sudah selesai di-build dan siap digunakan oleh site/desa.",
+    response_model=BaseApiResponse,
+)
 async def list_templates() -> Response:
-    """
-    Mengambil daftar seluruh template yang sudah di-build dan terdaftar di registry.
-    """
     try:
         templates = template_store.get_all_templates()
         return DefaultResponse.response_success(
@@ -162,11 +169,15 @@ async def list_templates() -> Response:
         )
 
 
-@router.get("/{template_id}")
-async def get_template(template_id: int) -> Response:
-    """
-    Mengambil detail satu template berdasarkan template_id dari CMS.
-    """
+@router.get(
+    "/{template_id}",
+    summary="Detail Informasi Template",
+    description="Mengambil informasi metadata detail satu template berdasarkan template_id.",
+    response_model=BaseApiResponse,
+)
+async def get_template(
+    template_id: int = Path(..., example=6, description="ID template dari CMS")
+) -> Response:
     try:
         tmpl = template_store.get_template(template_id)
         if not tmpl:
@@ -206,39 +217,32 @@ def run_build_template(data: dict, template_id: int, auto_restart: bool):
     version = data.get("version", "latest")
     name = data.get("name", f"Template {template_id}")
 
-    # Resolve framework dari field 'type' CMS, atau deteksi otomatis dari package.json
     clone_dir = f"./templates/template-{template_id}"
     framework = resolve_framework(template_type, package_json_path=f"{clone_dir}/package.json")
 
-    # Tag image Docker Hub
     image_tag = f"{DOCKER_TEMPLATE_REPO}:template-{template_id}"
     image_tag_versioned = f"{DOCKER_TEMPLATE_REPO}:template-{template_id}-v{version}"
 
     try:
-        # 1. Clone / pull repo template
         print(f"\n🔄 [Template Build] Memulai build template-{template_id}: '{name}'")
         print(f"   📂 Clone repo ke {clone_dir}...")
         github.clone_repo(github_url, clone_dir, GITHUB_TOKEN)
         print(f"   ✅ Repo berhasil di-clone.")
 
-        # Re-resolve framework setelah clone (untuk fallback deteksi package.json)
         framework = resolve_framework(
             template_type, package_json_path=f"{clone_dir}/package.json"
         )
         print(f"   🔧 Framework terdeteksi: {framework}")
 
-        # 2. Build Docker image generic template
         print(f"   🐳 Building Docker image: {image_tag}...")
         _docker_build(clone_dir, image_tag)
         print(f"   ✅ Image '{image_tag}' berhasil di-build.")
 
-        # 3. Push ke Docker Hub (dengan kedua tag: latest & versioned)
         print(f"   📤 Pushing image ke Docker Hub...")
         _docker_push(image_tag)
         _docker_tag_and_push(image_tag, image_tag_versioned)
         print(f"   ✅ Push selesai: {image_tag} & {image_tag_versioned}")
 
-        # 4. Simpan metadata ke template registry
         template_store.save_template(template_id, {
             "id": template_id,
             "name": name,
@@ -251,7 +255,6 @@ def run_build_template(data: dict, template_id: int, auto_restart: bool):
         })
         print(f"   💾 Template registry diperbarui untuk template-{template_id}.")
 
-        # 5. Safe Batch Rollout Restart (jika diminta)
         if auto_restart:
             print(f"   🔁 auto_restart_sites=true → Memulai Safe Batch Rollout Restart...")
             result = batch_rollout_restart_by_template(template_id)
@@ -266,7 +269,6 @@ def run_build_template(data: dict, template_id: int, auto_restart: bool):
 
 
 def _run_batch_restart(template_id: int, batch_size: int, delay_seconds: int):
-    """Background task wrapper untuk batch rollout restart."""
     from src.Domain.Apps.Kubectl import batch_rollout_restart_by_template
     print(f"\n🔁 [Manual Restart] Memulai batch rollout restart template-{template_id}...")
     result = batch_rollout_restart_by_template(template_id, batch_size, delay_seconds)
@@ -274,7 +276,6 @@ def _run_batch_restart(template_id: int, batch_size: int, delay_seconds: int):
 
 
 def _docker_build(context_dir: str, image_tag: str):
-    """Jalankan docker build dari direktori template."""
     dockerfile_path = os.path.join(context_dir, "Dockerfile")
     result = subprocess.run(
         ["docker", "build", "-t", image_tag, "-f", dockerfile_path, context_dir],
@@ -286,7 +287,6 @@ def _docker_build(context_dir: str, image_tag: str):
 
 
 def _docker_push(image_tag: str):
-    """Jalankan docker push."""
     result = subprocess.run(
         ["docker", "push", image_tag],
         capture_output=True,
@@ -297,6 +297,5 @@ def _docker_push(image_tag: str):
 
 
 def _docker_tag_and_push(source_tag: str, new_tag: str):
-    """Tag ulang dan push image ke Docker Hub."""
     subprocess.run(["docker", "tag", source_tag, new_tag], check=True)
     _docker_push(new_tag)
