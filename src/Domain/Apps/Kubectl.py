@@ -144,8 +144,9 @@ def _build_env_block_next(
     Semua nilai berasal dari parameter runtime — tidak ada nilai yang
     di-hardcode di dalam image Docker.
     """
-    clean_domain = domain.replace("https://", "").replace("http://", "").split("/")[0].strip()
-    domain_url = domain if domain.startswith("http") else f"https://{clean_domain}"
+    from src.Domain.Apps.Traefik import sanitize_domain
+    clean_domain = sanitize_domain(domain)
+    domain_url = f"https://{clean_domain}"
 
     return f"""          env:
             - name: NEXT_PUBLIC_API_URL
@@ -186,8 +187,9 @@ def _build_env_block_react(
     Bangun blok env YAML untuk template React/Vite (VITE_* prefix).
     Nilai-nilai ini diinjeksi ke Pod saat container start — bukan saat build image.
     """
-    clean_domain = domain.replace("https://", "").replace("http://", "").split("/")[0].strip()
-    domain_url = domain if domain.startswith("http") else f"https://{clean_domain}"
+    from src.Domain.Apps.Traefik import sanitize_domain
+    clean_domain = sanitize_domain(domain)
+    domain_url = f"https://{clean_domain}"
 
     return f"""          env:
             - name: VITE_API_URL
