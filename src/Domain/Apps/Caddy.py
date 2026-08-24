@@ -1,8 +1,10 @@
+from __future__ import annotations
 import os
 import subprocess
 import threading
 from datetime import datetime
 from glob import glob
+from typing import Optional
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -34,7 +36,7 @@ def check_domain_exists(domain: str, content: str) -> bool:
     return bool(pattern.search(content))
 
 
-def get_existing_port(domain: str, content: str) -> int | None:
+def get_existing_port(domain: str, content: str) -> Optional[int]:
     """
     Ambil NodePort yang sedang dipakai oleh domain di dalam Caddyfile.
     Membaca baris 'import proxy_backend {port}' di dalam blok domain tersebut.

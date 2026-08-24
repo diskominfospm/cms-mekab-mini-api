@@ -1,5 +1,7 @@
+from __future__ import annotations
 import os
 import subprocess
+from typing import Union, Optional
 from dotenv import load_dotenv
 
 from src.Domain.Apps.TemplateStore import FRAMEWORK_PORTS
@@ -33,7 +35,7 @@ def sanitize_domain(domain: str) -> str:
     return clean
 
 
-def generate_ingress_yaml(name: str, domain: str, template_or_framework: str | int) -> str:
+def generate_ingress_yaml(name: str, domain: str, template_or_framework: Union[str, int]) -> str:
     """
     Generate YAML Ingress Kubernetes yang sesuai standar Traefik Ingress Controller di K3s/K8s.
 
@@ -94,7 +96,7 @@ spec:
     return yaml_content
 
 
-def traefik_add_domain(name: str, domain: str, template: str | int) -> None:
+def traefik_add_domain(name: str, domain: str, template: Union[str, int]) -> None:
     """
     Buat dan apply Traefik Ingress manifest ke Kubernetes cluster.
 

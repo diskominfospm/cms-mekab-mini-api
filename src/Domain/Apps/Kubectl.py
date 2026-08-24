@@ -1,3 +1,4 @@
+from __future__ import annotations
 import subprocess
 import os
 import time
@@ -5,7 +6,7 @@ import json
 import tempfile
 import random
 import string
-from typing import Optional
+from typing import Optional, List, Dict, Set
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -607,7 +608,7 @@ def apply_deployment(
     village_id: str,
     domain: str,
     chatbot_id: str,
-) -> int | None:
+) -> Optional[int]:
     """
     Orkestrasi pembuatan Deployment + Service baru di Kubernetes.
     1. Generate YAML Deployment dengan Safe Env Injection
@@ -679,7 +680,7 @@ def kubectl_deploy(
     village_id: str,
     domain: str,
     chatbot_id: str,
-) -> int | None:
+) -> Optional[int]:
     """
     Entry point utama: periksa keberadaan deployment lalu rollout restart
     atau buat deployment baru beserta servicenya.
