@@ -8,6 +8,8 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 import src.Route.Shared as Shared
 import src.Route.Deploy as Deploy
 import src.Route.Template as Template
+import src.Route.Sync as Sync
+from src.Domain.Apps.ClusterSync import start_sync_scheduler
 
 load_dotenv()
 
@@ -22,6 +24,10 @@ TAGS_METADATA = [
         "description": "Endpoint pendaftaran & manajemen website desa. Menggunakan arsitektur **Zero-Build Fast Deploy** (~1–2 detik) dengan **Safe Runtime Env Injection** langsung ke Pod Kubernetes.",
     },
     {
+        "name": "Cluster Synchronization & Failover (Multi-Server)",
+        "description": "Endpoint rekonsiliasi & sinkronisasi cluster antar server. Mendukung arsitektur **Pull-Based Sync** dari Server Backup (K3s Traefik) ke Server Utama (K8s Caddy) tanpa perlu IP Publik pada Server Backup.",
+    },
+    {
         "name": "Shared & Health Check",
         "description": "Endpoint health check, versioning, dan informasi status service mini API.",
     },
@@ -30,7 +36,7 @@ TAGS_METADATA = [
 app = FastAPI(
     title="CMS MEKAB Mini Deploy & Orchestration API",
     description="""
-## 🏛️ Arsitektur CMS MEKAB Template Multi-Tenancy
+## 🏛️ Arsitektur CMS MEKAB Template Multi-Tenancy & Multi-Server Failover
 
 Service orkestrasi deployment & proxy management untuk **Website Desa Kabupaten Muara Enim**.
 
@@ -44,12 +50,14 @@ Service orkestrasi deployment & proxy management untuk **Website Desa Kabupaten 
 3. **Safe Batch Rollout Restart (Anti-Overload)**:
    - Saat template diupdate, sistem dapat me-restart ratusan pod desa secara bertahap (*batching*) per gelombang dengan jeda waktu untuk menjaga CPU & RAM server tetap stabil.
 4. **Dual Reverse Proxy Support**:
-   - Mendukung mode **Caddy (NodePort)** untuk Primary Server dan **Traefik (ClusterIP Ingress)** untuk Backup K3s Server.
+   - Mendukung mode **Caddy (NodePort)** untuk Primary Server dan **Traefik Ingress (ClusterIP)** untuk Backup K3s Server.
+5. **Pull-Based Cluster Sync (Disaster Recovery / Failover)**:
+   - Server Backup (tanpa IP Publik) dapat menarik seluruh kondisi cluster Server Utama dan menyelaraskan Pod serta Ingress Traefik secara otomatis.
 
 ---
 *Dokumentasi interaktif dapat diakses di `/docs` (Swagger UI) dan `/redoc` (ReDoc).*
     """,
-    version="2.0.0",
+    version="2.1.0",
     openapi_tags=TAGS_METADATA,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -62,10 +70,18 @@ Service orkestrasi deployment & proxy management untuk **Website Desa Kabupaten 
     },
 )
 
+
+@app.on_event("startup")
+async def on_startup():
+    """Jalankan scheduler auto-sync saat aplikasi menyala jika diaktifkan."""
+    start_sync_scheduler()
+
+
 # Registrasi Router
 app.include_router(Shared.router)
 app.include_router(Deploy.router)
 app.include_router(Template.router)
+app.include_router(Sync.router)
 
 
 @app.get("/metrics", include_in_schema=False)

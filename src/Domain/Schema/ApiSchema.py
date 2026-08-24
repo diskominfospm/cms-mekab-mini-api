@@ -73,3 +73,30 @@ class UpdateTemplateRequest(BaseModel):
 
 class PullRepoRequest(BaseModel):
     name: str = Field(..., example="desa-air-asam", description="Nama direktori deployment / template untuk ditarik git pull")
+
+
+# ---------------------------------------------------------------------------
+# Cluster Synchronization & Failover Schemas
+# ---------------------------------------------------------------------------
+
+class PullSyncRequest(BaseModel):
+    primary_url: Optional[str] = Field(
+        None,
+        example="https://deploy-api.muaraenimkab.go.id",
+        description="URL API Server Utama (opsional, jika tidak diisi menggunakan default dari PRIMARY_API_URL di .env)"
+    )
+    sync_token: Optional[str] = Field(
+        None,
+        example="mekab-sync-secret-token-2026",
+        description="Token autentikasi sinkronisasi (opsional, jika tidak diisi menggunakan SYNC_SECRET_TOKEN di .env)"
+    )
+    batch_size: int = Field(
+        10,
+        example=10,
+        description="Jumlah pod desa yang di-apply per gelombang untuk mencegah lonjakan CPU/RAM"
+    )
+    delay_between_batches: int = Field(
+        3,
+        example=3,
+        description="Jeda waktu (dalam detik) antar gelombang rekonsiliasi"
+    )
