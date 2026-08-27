@@ -150,6 +150,22 @@ def _build_env_block_next(
     domain_url = f"https://{clean_domain}"
 
     return f"""          env:
+            - name: VILLAGE_ID
+              value: "{village_id}"
+            - name: VILLAGE_NAME
+              value: "{name}"
+            - name: DOMAIN_URL
+              value: "{domain_url}"
+            - name: API_URL
+              value: "{api_url}"
+            - name: CHATBOT_BASE_URL
+              value: "{chatbot_base_url}"
+            - name: CHATBOT_ID
+              value: "{chatbot_id}"
+            - name: GMAPS_API_KEY
+              value: "{gmaps_api_key}"
+            - name: GOOGLE_ANALYTICS_ID
+              value: "{google_analytics_id}"
             - name: NEXT_PUBLIC_API_URL
               value: "{api_url}"
             - name: NEXT_PUBLIC_DOMAIN_URL
@@ -193,6 +209,18 @@ def _build_env_block_react(
     domain_url = f"https://{clean_domain}"
 
     return f"""          env:
+            - name: VILLAGE_ID
+              value: "{village_id}"
+            - name: VILLAGE_NAME
+              value: "{name}"
+            - name: DOMAIN_URL
+              value: "{domain_url}"
+            - name: API_URL
+              value: "{api_url}"
+            - name: CHATBOT_BASE_URL
+              value: "{chatbot_base_url}"
+            - name: CHATBOT_ID
+              value: "{chatbot_id}"
             - name: VITE_API_URL
               value: "{api_url}"
             - name: VITE_DOMAIN_URL
@@ -320,10 +348,14 @@ spec:
               name: tmp-storage
             - mountPath: /app/.next/cache
               name: next-cache
+            - mountPath: /app/public
+              name: public-storage
       volumes:
         - name: tmp-storage
           emptyDir: {{}}
         - name: next-cache
+          emptyDir: {{}}
+        - name: public-storage
           emptyDir: {{}}
 """
     else:
@@ -388,7 +420,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-            readOnlyRootFilesystem: true
+            readOnlyRootFilesystem: false
             runAsNonRoot: true
             runAsUser: 101
           terminationMessagePath: /dev/termination-log
