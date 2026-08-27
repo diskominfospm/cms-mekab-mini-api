@@ -743,10 +743,19 @@ def kubectl_deploy(
     print(f"   🏷️  Template ID: {template_id}")
 
     if check_deployment_exists(name):
-        print(f"🔄 Deployment '{name}' sudah ada → melakukan rollout restart...")
+        print(f"🔄 Deployment '{name}' sudah ada → memperbarui manifest YAML & rollout restart...")
+        node_port = apply_deployment(
+            name=name,
+            framework=framework,
+            image=image,
+            template_id=template_id,
+            village_id=village_id,
+            domain=domain,
+            chatbot_id=chatbot_id,
+        )
         rollout_restart(name)
         print(f"✅ Proses kubectl selesai untuk '{name}'.\n")
-        return None
+        return node_port
     else:
         print(f"🆕 Deployment '{name}' belum ada → membuat deployment dan service baru...")
         node_port = apply_deployment(
