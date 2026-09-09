@@ -272,8 +272,13 @@ def generate_deployment_yaml(
     """
     api_url = os.getenv("DEFAULT_API_URL", "https://desa-api.muaraenimkab.go.id")
     chatbot_base_url = os.getenv("DEFAULT_CHATBOT_BASE_URL", "https://aruna-ai.muaraenimkab.go.id")
+    default_chatbot_id = os.getenv("DEFAULT_CHATBOT_ID", "57101eb8-d89c-4c6b-b6e2-4c299565e498")
     gmaps_api_key = os.getenv("DEFAULT_GMAPS_API_KEY", "")
     google_analytics_id = os.getenv("DEFAULT_GA_ID", "")
+
+    # Fallback chatbot_id jika kosong / None
+    if not chatbot_id or str(chatbot_id).strip() in ("", "None", "null", "none"):
+        chatbot_id = default_chatbot_id
 
     if framework == "next_js":
         container_port = 3000
@@ -420,7 +425,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-            readOnlyRootFilesystem: false
+            readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 101
           terminationMessagePath: /dev/termination-log

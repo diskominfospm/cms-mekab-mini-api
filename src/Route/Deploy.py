@@ -87,7 +87,11 @@ def run_deploy(data: dict):
     village_id = str(data["village_id"])
     template_id = int(data["template_id"])
     domain = data["domain"]
-    chatbot_id = str(data.get("chatbot_id", "") or "")
+    
+    # Fallback chatbot_id jika tidak dikirim dari CMS / payload
+    default_chatbot = os.getenv("DEFAULT_CHATBOT_ID", "57101eb8-d89c-4c6b-b6e2-4c299565e498")
+    raw_chatbot = str(data.get("chatbot_id") or "").strip()
+    chatbot_id = raw_chatbot if raw_chatbot and raw_chatbot.lower() != "none" else default_chatbot
 
     framework = template_store.get_framework(template_id)
     image = template_store.get_image_tag(template_id)
@@ -229,13 +233,16 @@ def run_template_update(village_id: str, name: str, new_template_id: int, origin
     from src.Domain.Apps.TemplateStore import template_store
 
     domain = original_data.get("domain") or ""
-    chatbot_id = str(original_data.get("chatbot_id") or "")
+    default_chatbot = os.getenv("DEFAULT_CHATBOT_ID", "57101eb8-d89c-4c6b-b6e2-4c299565e498")
+    raw_chatbot = str(original_data.get("chatbot_id") or "").strip()
+    chatbot_id = raw_chatbot if raw_chatbot and raw_chatbot.lower() != "none" else default_chatbot
 
     if not domain:
         saved = deployment_store.get_deployment(village_id)
         if saved:
             domain = saved.get("domain", "")
-            chatbot_id = saved.get("chatbot_id", chatbot_id)
+            if not raw_chatbot:
+                chatbot_id = saved.get("chatbot_id", chatbot_id)
 
     try:
         framework = template_store.get_framework(new_template_id)
