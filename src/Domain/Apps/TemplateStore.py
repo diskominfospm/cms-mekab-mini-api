@@ -4,10 +4,15 @@ from typing import Dict, Optional, List
 
 TEMPLATE_REGISTRY_FILE = "./deployments/templates_registry.json"
 
-# Mapping type dari CMS ke framework identifier internal
+# Mapping type dari CMS ke framework identifier internal (dengan fleksibilitas alias)
 FRAMEWORK_TYPE_MAP = {
     "template_next": "next_js",
     "template_react": "react",
+    "next_js": "next_js",
+    "next": "next_js",
+    "nextjs": "next_js",
+    "react": "react",
+    "reactjs": "react",
 }
 
 # Container port per framework
@@ -95,16 +100,38 @@ class TemplateStore:
     def get_framework(self, template_id: int) -> str:
         """
         Ambil identifier framework (next_js / react) berdasarkan template_id.
+        Mendukung auto-detection dari registry lokal maupun dari package.json di disk.
 
         Args:
             template_id: ID template dari CMS
 
         Returns:
-            String 'next_js' atau 'react'. Default 'react'.
+            String 'next_js' atau 'react'.
         """
+        # 1. Cek dari registry JSON lokal
         template = self.get_template(template_id)
         if template and template.get("framework"):
             return template["framework"]
+        if template and template.get("type"):
+            resolved = resolve_framework(template.get("type"))
+            if resolved:
+                return resolved
+
+        # 2. Smart Auto-Detection dari file package.json pada folder templates/template-{id}
+        pkg_path = f"./templates/template-{template_id}/package.json"
+        if os.path.exists(pkg_path):
+            try:
+                with open(pkg_path, "r", encoding="utf-8") as f:
+                    pkg = json.load(f)
+                deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+                if "next" in deps:
+                    return "next_js"
+                if "react" in deps or "vite" in deps:
+                    return "react"
+            except Exception:
+                pass
+
+        # 3. Fallback default
         return "react"
 
     def get_container_port(self, template_id: int) -> int:

@@ -77,6 +77,25 @@ def get_used_nodeports() -> set:
         return set()
 
 
+def get_existing_service_nodeport(name: str) -> Optional[int]:
+    """
+    Ambil NodePort yang saat ini sudah terpasang pada Service Kubernetes eksis.
+    Mencegah alokasi port baru secara tidak perlu saat update deployment desa.
+    """
+    result = _run_kubectl(["get", "service", name, "-n", NAMESPACE, "-o", "json"])
+    if result.returncode != 0:
+        return None
+    try:
+        data = json.loads(result.stdout)
+        for port in data.get("spec", {}).get("ports", []):
+            node_port = port.get("nodePort")
+            if node_port:
+                return int(node_port)
+    except (json.JSONDecodeError, KeyError, ValueError):
+        pass
+    return None
+
+
 def get_available_port() -> int:
     """
     Cari NodePort yang belum digunakan secara otomatis.
@@ -686,8 +705,15 @@ def apply_deployment(
         service_yaml = generate_service_clusterip_yaml(name, container_port)
         available_port = None
     else:
-        print(f"🔍 Driver '{driver}' terdeteksi → Mencari NodePort tersedia...")
-        available_port = get_available_port()
+        # Periksa apakah service desa sudah memiliki NodePort eksis
+        existing_port = get_existing_service_nodeport(name)
+        if existing_port:
+            print(f"🔄 NodePort eksis ditemukan untuk '{name}': {existing_port} (Port Tetap Stabil)")
+            available_port = existing_port
+        else:
+            print(f"🔍 Driver '{driver}' terdeteksi → Mencari NodePort baru tersedia...")
+            available_port = get_available_port()
+
         print(f"📄 Membuat definisi Service NodePort untuk '{name}' (port: {available_port} → {container_port})...")
         service_yaml = generate_service_yaml(name, container_port, available_port)
 
