@@ -1,8 +1,10 @@
+from __future__ import annotations
 import os
 import subprocess
 import threading
 from datetime import datetime
 from glob import glob
+from typing import Optional
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -34,7 +36,7 @@ def check_domain_exists(domain: str, content: str) -> bool:
     return bool(pattern.search(content))
 
 
-def get_existing_port(domain: str, content: str) -> int | None:
+def get_existing_port(domain: str, content: str) -> Optional[int]:
     """
     Ambil NodePort yang sedang dipakai oleh domain di dalam Caddyfile.
     Membaca baris 'import proxy_backend {port}' di dalam blok domain tersebut.
@@ -179,27 +181,14 @@ def _reload_caddy() -> None:
 def caddy_add_domain(domain: str, node_port: int) -> None:
     """
     Sinkronisasi entri domain di Caddyfile dengan kondisi terkini dari Kubernetes.
-    Ada 3 kemungkinan kondisi yang ditangani:
-
-      1. Domain BELUM ADA       → append entri baru
-      2. Domain ADA, port BEDA  → update port in-place (tanpa duplikasi)
-      3. Domain ADA, port SAMA  → skip, tidak ada perubahan
-
-    Semua perubahan dilindungi oleh 4 lapis keamanan:
-      - threading.Lock  : cegah race condition
-      - Atomic write    : tulis ke .tmp lalu ganti file asli
-      - Backup + rotasi : simpan 5 backup terbaru
-      - caddy validate  : validasi sebelum restart
-
-    Args:
-        domain: Domain lengkap (dari data['domain']),
-                contoh 'desa-muaralawai.muaraenimkab.go.id'
-        node_port: NodePort aktual dari hasil kubectl apply
+    Input domain dibersihkan dari https://, http://, atau trailing slash.
     """
+    from src.Domain.Apps.Traefik import sanitize_domain
+    clean_domain = sanitize_domain(domain)
     caddy_path = CADDY_FILE_PATH
     tmp_path = caddy_path + ".tmp"
 
-    print(f"\n🌐 Memproses entri Caddy untuk domain '{domain}' (port: {node_port})...")
+    print(f"\n🌐 Memproses entri Caddy untuk domain '{clean_domain}' (port: {node_port})...")
     print(f"🔒 Mengambil lock Caddyfile...")
 
     with _caddy_lock:
@@ -208,27 +197,27 @@ def caddy_add_domain(domain: str, node_port: int) -> None:
             current_content = f.read()
 
         # 2. Tentukan tindakan berdasarkan kondisi
-        if check_domain_exists(domain, current_content):
-            existing_port = get_existing_port(domain, current_content)
+        if check_domain_exists(clean_domain, current_content):
+            existing_port = get_existing_port(clean_domain, current_content)
 
             if existing_port == node_port:
                 # Kondisi 3: domain ada, port sama → tidak perlu apa-apa
-                print(f"✅ Domain '{domain}' sudah ada dengan port {node_port} yang sama. Skip.")
+                print(f"✅ Domain '{clean_domain}' sudah ada dengan port {node_port} yang sama. Skip.")
                 print(f"🔓 Lock Caddyfile dilepas.\n")
                 return
 
             # Kondisi 2: domain ada, port BERBEDA → update port saja
             print(
-                f"⚠️  Domain '{domain}' sudah ada dengan port lama {existing_port}, "
+                f"⚠️  Domain '{clean_domain}' sudah ada dengan port lama {existing_port}, "
                 f"akan diupdate ke port {node_port}..."
             )
-            new_content = update_domain_port(domain, node_port, current_content)
+            new_content = update_domain_port(clean_domain, node_port, current_content)
             action_label = f"port diupdate {existing_port} → {node_port}"
 
         else:
             # Kondisi 1: domain belum ada → append entri baru
-            print(f"🆕 Domain '{domain}' belum ada, menambahkan entri baru...")
-            new_entry = generate_caddy_entry(domain, node_port)
+            print(f"🆕 Domain '{clean_domain}' belum ada, menambahkan entri baru...")
+            new_entry = generate_caddy_entry(clean_domain, node_port)
             new_content = current_content + new_entry
             action_label = "entri baru ditambahkan"
 

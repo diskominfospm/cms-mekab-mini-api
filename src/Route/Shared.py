@@ -1,78 +1,61 @@
 from fastapi import APIRouter, Request, Response
 from src.Infra.Response.DefaultResponse import DefaultResponse
+from src.Domain.Schema.ApiSchema import BaseApiResponse
+
 router = APIRouter(
     prefix="/api/v1",
-    tags=["Shared"],
+    tags=["Shared & Health Check"],
     responses={404: {"description": "Not found"}},
 )
-@router.get("/health")
-async def health_check(request: Request) -> Response:
-    """
-    Endpoint untuk mengecek kesehatan API.
-    """
+
+
+@router.get(
+    "/health",
+    summary="Cek Status Kesehatan API",
+    description="Endpoint untuk memverifikasi bahwa service API sedang berjalan secara normal.",
+    response_model=BaseApiResponse,
+)
+async def health_check() -> Response:
     return DefaultResponse.response_success(
         data={"status": "ok"},
         message="API is healthy",
         code=200,
-        status_code=200
+        status_code=200,
     )
-@router.get("/version")
-async def version(request: Request) -> Response:
-    """
-    Endpoint untuk mendapatkan versi API.
-    """
+
+
+@router.get(
+    "/version",
+    summary="Cek Versi API",
+    description="Endpoint untuk mendapatkan nomor versi service API yang sedang aktif.",
+    response_model=BaseApiResponse,
+)
+async def version() -> Response:
     return DefaultResponse.response_success(
-        data={"version": "1.0.0"},
+        data={"version": "2.0.0", "architecture": "Template Multi-Tenancy"},
         message="Versi API berhasil diambil",
         code=200,
-        status_code=200
+        status_code=200,
     )
-@router.get("/info")
-async def info(request: Request) -> Response:
-    """
-    Endpoint untuk mendapatkan informasi tentang API.
-    """
-    info = {
-        "name": "Deploy API",
-        "version": "1.0.0",
-        "description": "API untuk mengelola proses deployment.",
-        "author": "Bryan Wahyu",
-        "license": "MIT"
-    }
 
+
+@router.get(
+    "/info",
+    summary="Informasi Service API",
+    description="Endpoint untuk mendapatkan informasi umum mengenai deskripsi, author, dan lisensi service.",
+    response_model=BaseApiResponse,
+)
+async def info() -> Response:
+    info_data = {
+        "name": "CMS MEKAB Mini Deploy & Orchestration API",
+        "version": "2.0.0",
+        "description": "API Orkestrasi Kubernetes & Template Multi-Tenancy untuk CMS Website Desa Muara Enim.",
+        "author": "Diskominfo Muara Enim",
+        "license": "MIT",
+    }
     return DefaultResponse.response_success(
-        data=info,
+        data=info_data,
         message="Informasi API berhasil diambil",
         code=200,
-        status_code=200
-    ) 
-@router.get("/docs")
-async def docs(request: Request) -> Response:
-    """
-    Endpoint untuk mendapatkan dokumentasi API.
-    """
-    docs = {
-        "endpoints": [
-            {
-                "path": "/api/health",
-                "method": "GET",
-                "description": "Cek kesehatan API"
-            },
-            {
-                "path": "/api/version",
-                "method": "GET",
-                "description": "Dapatkan versi API"
-            },
-            {
-                "path": "/api/info",
-                "method": "GET",
-                "description": "Dapatkan informasi tentang API"
-            }
-        ]
-    }
-    return DefaultResponse.response_success(
-        data=docs,
-        message="Dokumentasi API berhasil diambil",
-        code=200,
-        status_code=200
+        status_code=200,
     )
