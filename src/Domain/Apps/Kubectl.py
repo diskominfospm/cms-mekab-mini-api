@@ -374,17 +374,12 @@ spec:
               name: next-cache
             - mountPath: /app/public
               name: public-storage
-            - mountPath: /usr/share/nginx/html/env-config.js
-              name: env-config-vol
-              subPath: env-config.js
       volumes:
         - name: tmp-storage
           emptyDir: {{}}
         - name: next-cache
           emptyDir: {{}}
         - name: public-storage
-          emptyDir: {{}}
-        - name: env-config-vol
           emptyDir: {{}}
 """
     else:
@@ -457,6 +452,9 @@ spec:
           volumeMounts:
             - mountPath: /tmp
               name: tmp-storage
+            - mountPath: /usr/share/nginx/html/env-config.js
+              name: env-config-vol
+              subPath: env-config.js
             - mountPath: /var/cache/nginx
               name: nginx-cache
             - mountPath: /var/run
@@ -468,6 +466,8 @@ spec:
               subPath: default.conf
       volumes:
         - name: tmp-storage
+          emptyDir: {{}}
+        - name: env-config-vol
           emptyDir: {{}}
         - name: nginx-cache
           emptyDir: {{}}
