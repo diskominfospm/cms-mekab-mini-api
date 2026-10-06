@@ -452,9 +452,6 @@ spec:
           volumeMounts:
             - mountPath: /tmp
               name: tmp-storage
-            - mountPath: /usr/share/nginx/html/env-config.js
-              name: env-config-vol
-              subPath: env-config.js
             - mountPath: /var/cache/nginx
               name: nginx-cache
             - mountPath: /var/run
@@ -466,8 +463,6 @@ spec:
               subPath: default.conf
       volumes:
         - name: tmp-storage
-          emptyDir: {{}}
-        - name: env-config-vol
           emptyDir: {{}}
         - name: nginx-cache
           emptyDir: {{}}
